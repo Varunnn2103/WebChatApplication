@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Chat Application</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter Font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+    </style>
+
+    <!-- SockJS and STOMP Client Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.1/stomp.min.js"></script>
+
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+<div class="w-full max-w-lg bg-white shadow-xl rounded-2xl p-6">
+    <h1 class="text-3xl font-bold text-center mb-6 text-gray-800">
+        <span class="text-indigo-600">Live</span>Chat
+    </h1>
+
+    <!-- Chat Window -->
+    <div id="chat"
+         class="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4 h-80 overflow-y-auto flex flex-col space-y-3">
+        <!-- Messages will appear here -->
+        <div class="text-center text-sm text-gray-400 p-2" id="statusMessage">
+            Connecting...
+        </div>
+    </div>
+
+    <!-- Sender Input -->
+    <div class="mb-3">
+        <label for="senderInput" class="block text-sm font-medium text-gray-700 mb-1">Your Name</label>
+        <input id="senderInput" type="text"
+               class="w-full p-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150"
+               placeholder="Enter your name..."/>
+    </div>
+
+    <!-- Message Input and Send Button -->
+    <div class="flex space-x-2">
+        <input id="message" type="text"
+               class="flex-1 p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150"
+               placeholder="Type your message here..."/>
+        <button id="sendMessage"
+                class="bg-indigo-600 text-white font-semibold py-3 px-6 rounded-lg hover:bg-indigo-700 transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed shadow-md">
+            Send
+        </button>
+    </div>
+</div>
+
+<script>
+    // Declare stompClient globally so it's accessible in all functions
+    let stompClient = null;
+
+    /**
+     * Toggles the connection status of the send button.
+     * @param {boolean} connected
+     */
+    function setConnected(connected) {
+        const sendButton = document.getElementById('sendMessage');
+        sendButton.disabled = !connected;
+        const statusDiv = document.getElementById('statusMessage');
+
+        if (connected) {
+            statusDiv.textContent = 'Connected! Start chatting.';
+            statusDiv.classList.remove('text-red-500');
+            statusDiv.classList.add('text-green-500');
+        } else {
+            statusDiv.textContent = 'Disconnected. Attempting to reconnect...';
+            statusDiv.classList.remove('text-green-500');
+            statusDiv.classList.add('text-red-500');
+        }
+    }
+
+    /**
+     * Establishes the WebSocket connection and subscribes to the message topic.
+     */
+    function connect() {
+        setConnected(false);
+        const socket = new SockJS('/chat');
+
+        // Use Stomp (uppercase)
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function(frame) {
+            setConnected(true);
+            stompClient.subscribe('/topic/messages', function(message) {
+                // The message body is a JSON string, so we parse it
+                showMessage(JSON.parse(message.body));
+            }, (error) => {
+                console.error("STOMP Subscription Error:", error);
+                setConnected(false);
+                setTimeout(connect, 5000); // Try to reconnect on error
+            });
+        });
+    }
+
+    /**
+     * Displays a received message in the chat window.
+     * @param {Object} message - {sender: string, content: string}
+     */
+    function showMessage(message) {
+        const chat = document.getElementById('chat');
+        const messageElement = document.createElement('div');
+
+        messageElement.textContent = message.sender + ': ' + message.content;
+        messageElement.className = "p-2 rounded-lg bg-indigo-100 text-gray-800 shadow-sm break-words";
+
+        // Append new message at the bottom and scroll down
+        chat.appendChild(messageElement);
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    /**
+     * Sends the message to the server via STOMP.
+     */
+    function sendMessage() {
+        // FIX: Use stompClient.connected (a boolean) instead of checking against an undefined State object
+        if (!stompClient || !stompClient.connected) {
+            console.warn("STOMP client is not connected.");
+            return;
+        }
+
+        const sender = document.getElementById('senderInput').value.trim() || 'Anonymous';
+        const content = document.getElementById('message').value.trim();
+
+        if (content === '') {
+            console.log("Message content is empty.");
+            return;
+        }
+
+        const chatMessage = {
+            sender: sender,
+            content: content,
+        }
+
+        stompClient.send("/app/sendMessage", {}, JSON.stringify(chatMessage));
+
+        // Clear the message input
+        document.getElementById('message').value = '';
+    }
+
+    // Attach the sendMessage function to the button click
+    document.getElementById('sendMessage').onclick = sendMessage;
+
+    // Connect on window load
+    window.onload = connect;
+</script>
+
+</body>
+</html>
